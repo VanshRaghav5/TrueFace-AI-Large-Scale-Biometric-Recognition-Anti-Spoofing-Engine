@@ -121,14 +121,16 @@ class AuthenticationServiceOptimized:
                     face_result.identity = None
                     face_result.recognition_state = "spoof_attack_detected"
                     face_result.reason_codes.extend([
-                        "FACE_PAD_ATTACK", "FACE_ATTACK_BLOCKED"
+                        "PAD_SPOOF_DETECTED"
                     ])
                     gate_pad = GateStatus(passed=False, status="attack_detected")
                 elif pad_result["pad_state"] == "bona_fide":
-                    face_result.reason_codes.append("FACE_PAD_BONA_FIDE")
+                    face_result.reason_codes.append("PAD_REAL_FACE")
                     gate_pad = GateStatus(passed=True, status="bona_fide")
                 else:
-                    gate_pad = GateStatus(passed=False, status="uncertain")
+                    face_result.reason_codes.append("PAD_LOW_CONFIDENCE")
+                    # uncertain = inconclusive, not a confirmed attack — don't hard-block
+                    gate_pad = GateStatus(passed=True, status="uncertain")
             
             # Process deepfake results
             gate_deepfake = GateStatus(passed=True, status="omitted")
@@ -143,13 +145,14 @@ class AuthenticationServiceOptimized:
                     face_result.identity = None
                     face_result.recognition_state = "deepfake_detected"
                     face_result.reason_codes.extend([
-                        "FACE_DEEPFAKE_MANIPULATION_DETECTED", "FACE_DEEPFAKE_BLOCKED"
+                        "DEEPFAKE_MANIPULATED"
                     ])
                     gate_deepfake = GateStatus(passed=False, status="manipulated")
                 elif deepfake_result["deepfake_state"] == "authentic":
-                    face_result.reason_codes.append("FACE_DEEPFAKE_AUTHENTIC")
+                    face_result.reason_codes.append("DEEPFAKE_AUTHENTIC")
                     gate_deepfake = GateStatus(passed=True, status="authentic")
                 else:
+                    face_result.reason_codes.append("DEEPFAKE_LOW_CONFIDENCE")
                     gate_deepfake = GateStatus(passed=True, status="uncertain")
             
             gate_face_rec = GateStatus(
@@ -163,7 +166,7 @@ class AuthenticationServiceOptimized:
             face_result = FaceResult(
                 status=ModalityStatus.MODEL_UNAVAILABLE,
                 face_detected=False,
-                reason_codes=["FACE_MODEL_UNAVAILABLE"],
+                reason_codes=["MODEL_UNAVAILABLE"],
             )
             gate = GateStatus(passed=False, status="model_unavailable")
             return face_result, gate, gate, gate, None, False
@@ -171,7 +174,7 @@ class AuthenticationServiceOptimized:
             face_result = FaceResult(
                 status=ModalityStatus.ERROR,
                 face_detected=False,
-                reason_codes=["FACE_INFERENCE_ERROR"],
+                reason_codes=["SYSTEM_ERROR"],
             )
             gate = GateStatus(passed=False, status="error")
             return face_result, gate, gate, gate, None, False
@@ -226,7 +229,8 @@ class AuthenticationServiceOptimized:
         # Process voice gates
         if voice_bytes and voice_result.status == ModalityStatus.AVAILABLE:
             v_match = "VOICE_IDENTITY_MATCH" in voice_result.reason_codes
-            v_spoof = "AUDIO_SPOOF_RISK" in voice_result.reason_codes
+            # Only block on confirmed synthetic speech, not on uncertain/domain-mismatch
+            v_spoof = "VOICE_SYNTHETIC_SPEECH_DETECTED" in voice_result.reason_codes
             gate_voice_rec = GateStatus(passed=v_match, status="passed" if v_match else "failed")
             gate_voice_spoof = GateStatus(passed=not v_spoof, status="passed" if not v_spoof else "failed")
 
@@ -240,14 +244,17 @@ class AuthenticationServiceOptimized:
             sub_obj = sub_res.scalars().first()
             if sub_obj and sub_obj.security_pin_hash:
                 if not security_pin or not security_pin.strip():
-                    pin_reasons.append("SECURITY_CODE_REQUIRED")
+                    pin_reasons.append("PIN_REQUIRED")
                     gate_pin = GateStatus(passed=False, status="required")
                 elif verify_security_pin(security_pin.strip(), sub_obj.security_pin_hash):
-                    pin_reasons.append("SECURITY_CODE_MATCH")
+                    pin_reasons.append("PIN_VERIFIED")
                     gate_pin = GateStatus(passed=True, status="verified")
                 else:
-                    pin_reasons.append("SECURITY_CODE_MISMATCH")
+                    pin_reasons.append("PIN_INCORRECT")
                     gate_pin = GateStatus(passed=False, status="mismatch")
+            elif sub_obj:
+                pin_reasons.append("PIN_NOT_ENROLLED")
+                gate_pin = GateStatus(passed=True, status="omitted")
 
         # Fusion & Risk Evaluation
         fused_identity, fusion_reasons = self.fusion_engine.fuse_identity(face_result, voice_result)
@@ -264,18 +271,42 @@ class AuthenticationServiceOptimized:
             detected_reasons=all_detected_reasons,
         )
 
-        # Enforce zero-trust gates
-        all_gates_pass = (
-            gate_face_rec.passed
-            and gate_pad.passed
-            and gate_deepfake.passed
-            and gate_voice_rec.passed
-            and gate_voice_spoof.passed
-            and gate_pin.passed
-        )
+        # Enforce zero-trust gates — log exactly which gate fails
+        failing_gates = []
+        if not gate_face_rec.passed:
+            failing_gates.append(f"face_rec:{gate_face_rec.status}")
+        if not gate_pad.passed:
+            failing_gates.append(f"pad:{gate_pad.status}")
+        if not gate_deepfake.passed:
+            failing_gates.append(f"deepfake:{gate_deepfake.status}")
+        if not gate_voice_rec.passed:
+            failing_gates.append(f"voice_rec:{gate_voice_rec.status}")
+        if not gate_voice_spoof.passed:
+            failing_gates.append(f"voice_spoof:{gate_voice_spoof.status}")
+        if not gate_pin.passed:
+            failing_gates.append(f"pin:{gate_pin.status}")
+
+        all_gates_pass = len(failing_gates) == 0
+
         if decision == DecisionOutcome.ALLOW and not all_gates_pass:
             decision = DecisionOutcome.BLOCK
-            final_reasons.append("ZERO_TRUST_GATE_FAILED")
+            # Add a specific reason for each failing gate instead of generic SYSTEM_ERROR
+            for gate_label in failing_gates:
+                gate_name = gate_label.split(":")[0]
+                gate_status = gate_label.split(":")[1]
+                if gate_name == "face_rec":
+                    final_reasons.append("FACE_IDENTITY_UNKNOWN")
+                elif gate_name == "pad":
+                    final_reasons.append("PAD_LOW_CONFIDENCE" if gate_status == "uncertain" else "PAD_SPOOF_DETECTED")
+                elif gate_name == "deepfake":
+                    final_reasons.append("DEEPFAKE_LOW_CONFIDENCE" if gate_status in ("uncertain", "omitted") else "DEEPFAKE_MANIPULATED")
+                elif gate_name == "voice_rec":
+                    final_reasons.append("VOICE_IDENTITY_UNKNOWN")
+                elif gate_name == "voice_spoof":
+                    final_reasons.append("AUDIO_SPOOF_RISK")
+                elif gate_name == "pin":
+                    final_reasons.append("PIN_INCORRECT" if gate_status == "mismatch" else "PIN_REQUIRED")
+            print(f"[AUTH] Session {session_id}: ALLOW overridden to BLOCK. Failing gates: {failing_gates}")
 
         gates = VerificationGates(
             face_recognition=gate_face_rec,
