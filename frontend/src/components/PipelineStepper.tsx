@@ -15,8 +15,13 @@ interface PipelineStepperProps {
 
 export default function PipelineStepper({ steps, className = "" }: PipelineStepperProps) {
   return (
-    <div className={`panel p-6 ${className}`}>
-      <div className="flex items-center justify-between gap-2">
+    <div className={`panel p-4 ${className}`}>
+      <h4 className="text-xs font-mono uppercase tracking-wider text-gray-400 mb-4">
+        Verification Pipeline
+      </h4>
+      
+      {/* Responsive layout: horizontal on large screens, vertical on small */}
+      <div className="hidden lg:flex items-center justify-between gap-2">
         {steps.map((step, index) => (
           <div key={step.id} className="flex items-center flex-1">
             {/* Step indicator */}
@@ -77,6 +82,52 @@ export default function PipelineStepper({ steps, className = "" }: PipelineStepp
                 `}
               />
             )}
+          </div>
+        ))}
+      </div>
+
+      {/* Vertical layout for small screens */}
+      <div className="lg:hidden space-y-2">
+        {steps.map((step) => (
+          <div key={step.id} className="flex items-center gap-3">
+            <div
+              className={`
+                w-8 h-8 border flex items-center justify-center transition-all shrink-0
+                ${step.status === "success"
+                  ? "border-tf-accent bg-tf-accent/10 text-tf-accent"
+                  : step.status === "failed"
+                  ? "border-tf-alert bg-tf-alert/10 text-tf-alert"
+                  : step.status === "processing"
+                  ? "border-tf-accent animate-pulse text-tf-accent"
+                  : "border-tf-border text-gray-700"
+                }
+              `}
+            >
+              {step.status === "success" ? (
+                <Check className="w-4 h-4" />
+              ) : step.status === "failed" ? (
+                <X className="w-4 h-4" />
+              ) : step.status === "processing" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <span className="text-xs font-mono">{step.id}</span>
+              )}
+            </div>
+            <div
+              className={`
+                text-xs font-mono uppercase tracking-wider
+                ${step.status === "success"
+                  ? "text-tf-accent"
+                  : step.status === "failed"
+                  ? "text-tf-alert"
+                  : step.status === "processing"
+                  ? "text-tf-accent"
+                  : "text-gray-600"
+                }
+              `}
+            >
+              {step.name}
+            </div>
           </div>
         ))}
       </div>

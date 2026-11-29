@@ -206,37 +206,75 @@ class VoiceRuntime:
             reason_codes.append("VOICE_ANTISPOOF_BONA_FIDE")
 
         # Identity matching against the database enrolled voice template
-        if session and claimed_subject_id:
-            result = await session.execute(
-                select(BiometricTemplate)
-                .join(Subject, BiometricTemplate.subject_id == Subject.id)
-                .where(
-                    Subject.pseudonymous_id == claimed_subject_id,
-                    Subject.is_active == True,
-                    BiometricTemplate.modality == "VOICE",
+        if session:
+            if claimed_subject_id:
+                # 1:1 verification - match against specific claimed identity
+                result = await session.execute(
+                    select(BiometricTemplate)
+                    .join(Subject, BiometricTemplate.subject_id == Subject.id)
+                    .where(
+                        Subject.pseudonymous_id == claimed_subject_id,
+                        Subject.is_active == True,
+                        BiometricTemplate.modality == "VOICE",
+                    )
                 )
-            )
-            template = result.scalars().first()
-            if template and template.embedding:
-                stored_vec = np.frombuffer(template.embedding, dtype=np.float32)
-                if stored_vec.shape[0] != embedding.shape[0]:
-                    reason_codes.append("VOICE_TEMPLATE_INCOMPATIBLE")
+                template = result.scalars().first()
+                if template and template.embedding:
+                    stored_vec = np.frombuffer(template.embedding, dtype=np.float32)
+                    if stored_vec.shape[0] != embedding.shape[0]:
+                        reason_codes.append("VOICE_TEMPLATE_INCOMPATIBLE")
+                    else:
+                        similarity = compute_voice_similarity(embedding, stored_vec)
+                        if (
+                            similarity >= settings.VOICE_MATCH_THRESHOLD
+                            and not antispoof_res.is_synthetic_speech
+                        ):
+                            is_match = True
+                            reason_codes.append("VOICE_IDENTITY_MATCH")
+                        else:
+                            reason_codes.append("VOICE_IDENTITY_MISMATCH")
                 else:
-                    similarity = compute_voice_similarity(embedding, stored_vec)
+                    reason_codes.append("VOICE_TEMPLATE_NOT_ENROLLED")
+            else:
+                # 1:N identification - search ALL enrolled voice templates
+                result = await session.execute(
+                    select(BiometricTemplate, Subject.pseudonymous_id)
+                    .join(Subject, BiometricTemplate.subject_id == Subject.id)
+                    .where(
+                        Subject.is_active == True,
+                        BiometricTemplate.modality == "VOICE",
+                    )
+                )
+                templates = result.all()
+                
+                if not templates:
+                    reason_codes.append("VOICE_NO_ENROLLED_TEMPLATES")
+                else:
+                    # Find best match across all enrolled templates
+                    best_similarity = 0.0
+                    best_subject_id = None
+                    
+                    for template, subject_id in templates:
+                        if template.embedding:
+                            stored_vec = np.frombuffer(template.embedding, dtype=np.float32)
+                            if stored_vec.shape[0] == embedding.shape[0]:
+                                sim = compute_voice_similarity(embedding, stored_vec)
+                                if sim > best_similarity:
+                                    best_similarity = sim
+                                    best_subject_id = subject_id
+                    
+                    similarity = best_similarity
                     if (
-                        similarity >= settings.VOICE_MATCH_THRESHOLD
+                        best_similarity >= settings.VOICE_MATCH_THRESHOLD
                         and not antispoof_res.is_synthetic_speech
                     ):
                         is_match = True
                         reason_codes.append("VOICE_IDENTITY_MATCH")
+                        # Optionally log which subject matched
                     else:
-                        reason_codes.append("VOICE_IDENTITY_MISMATCH")
-            else:
-                reason_codes.append("VOICE_TEMPLATE_NOT_ENROLLED")
+                        reason_codes.append("VOICE_IDENTITY_UNKNOWN")
         elif claimed_subject_id and not session:
             reason_codes.append("VOICE_DATABASE_SESSION_MISSING")
-        elif not claimed_subject_id:
-            reason_codes.append("VOICE_CLAIMED_IDENTITY_OMITTED")
 
         return VoiceResult(
             status=ModalityStatus.AVAILABLE,

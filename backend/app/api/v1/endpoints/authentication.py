@@ -4,7 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ....schemas.authentication import AuthenticationResponse
 from ....services.authentication_service_optimized import AuthenticationServiceOptimized
 from ....services.audit_service import AuditService
-from ....db.database import get_db
+from ....db.database import get_db, get_session_factory
+from ....core.reason_codes import get_all_reason_explanations, get_primary_failure_reason
 import asyncio
 
 router = APIRouter()
@@ -48,10 +49,27 @@ async def verify_biometrics(
             session=session,
         )
 
-        # Asynchronously record audit event (don't wait for it)
-        asyncio.create_task(audit_service.record_verification(result, session))
-        
-        return result
+        # Add detailed reason explanations to response
+        result_dict = result.dict()
+        result_dict["reason_explanations"] = get_all_reason_explanations(result.reason_codes)
+        result_dict["primary_failure_reason"] = None
+        if result.overall_decision in ["block", "step_up"]:
+            result_dict["primary_failure_reason"] = get_primary_failure_reason(result.reason_codes)
+
+        # Record audit event using a fresh dedicated session so it
+        # is never affected by the request session's lifecycle.
+        async def _record_audit():
+            async with get_session_factory()() as audit_session:
+                try:
+                    await audit_service.record_verification(result, audit_session)
+                    await audit_session.commit()
+                except Exception as exc:
+                    await audit_session.rollback()
+                    print(f"[AUDIT] Failed to record event: {exc}")
+
+        asyncio.create_task(_record_audit())
+
+        return result_dict
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
