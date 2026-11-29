@@ -211,20 +211,29 @@ class SpeakerEmbedder:
     def extract(self, samples: np.ndarray, sample_rate: int) -> np.ndarray:
         """Extract an L2-normalized speaker embedding from a 1D float32 waveform.
 
-        Returns a 1-D float32 array. The dimension is determined by the loaded
-        model (192 for ``spkrec-ecapa-voxceleb``).
+        Applies the full preprocessing pipeline (resample, pre-emphasis, noise
+        reduction, VAD trim, RMS normalize) before embedding extraction to
+        improve similarity scores on browser mic recordings.
         """
         if len(samples) == 0:
             raise InvalidAudioError("Audio signal is empty")
 
         import torch
+        from .audio_preprocessor import preprocess_for_speaker_verification
 
+        # Preprocessing: bring browser mic audio closer to VoxCeleb training distribution
+        try:
+            samples, sample_rate, _ = preprocess_for_speaker_verification(samples, sample_rate)
+        except Exception:
+            pass  # fall through with raw samples if preprocessing itself errors
+
+        # Preprocessor already resamples to TARGET_SAMPLE_RATE; only resample
+        # here if preprocessing was skipped or used a different target rate.
         if sample_rate != self.TARGET_SAMPLE_RATE:
             num_target = int(len(samples) * self.TARGET_SAMPLE_RATE / sample_rate)
             if num_target <= 0:
                 raise AudioQualityError("Audio is too short to resample")
             samples = signal.resample(samples, num_target)
-            sample_rate = self.TARGET_SAMPLE_RATE
 
         model = self._require_model()
         wav = torch.from_numpy(np.ascontiguousarray(samples, dtype=np.float32)).unsqueeze(0)
