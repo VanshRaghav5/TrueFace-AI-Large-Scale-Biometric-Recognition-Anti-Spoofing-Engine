@@ -2,6 +2,7 @@ from typing import List, Dict, Any, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..schemas.authentication import AuthenticationResponse
 from ..db.repositories.audit_repository import AuditRepository
+from ..core.reason_codes import get_all_reason_explanations, get_primary_failure_reason
 
 class AuditService:
     async def record_verification(
@@ -55,6 +56,8 @@ class AuditService:
                 "claimed_subject_id": event.claimed_subject_id,
                 "overall_decision": event.overall_decision,
                 "reason_codes": event.reason_codes,
+                "reason_explanations": get_all_reason_explanations(event.reason_codes),
+                "primary_failure_reason": get_primary_failure_reason(event.reason_codes) if event.overall_decision in ["block", "step_up"] else None,
                 "face_similarity": event.face_similarity,
                 "face_liveness": event.face_liveness,
                 "face_pad_spoof": event.face_pad_spoof,

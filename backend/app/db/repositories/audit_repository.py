@@ -10,7 +10,7 @@ class AuditRepository:
     async def log_event(self, event_data: dict) -> AuditEvent:
         event = AuditEvent(**event_data)
         self.session.add(event)
-        await self.session.flush()
+        await self.session.flush()  # flush so the event gets an id; caller must commit
         return event
 
     async def list_events(
