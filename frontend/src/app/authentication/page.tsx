@@ -9,6 +9,7 @@ import StatusBadge from "@/components/StatusBadge";
 import VerificationStages, { VerificationStage } from "@/components/VerificationStages";
 import PipelineStepper from "@/components/PipelineStepper";
 import FileDropZone from "@/components/FileDropZone";
+import ReasonExplanation from "@/components/ReasonExplanation";
 import {
   Camera,
   Upload,
@@ -49,6 +50,22 @@ interface AuthenticationResponse {
   fused_identity_score: number;
   fused_authenticity_score: number;
   reason_codes: string[];
+  reason_explanations?: Array<{
+    code: string;
+    category: string;
+    severity: "success" | "error" | "warning" | "info";
+    short_message: string;
+    detailed_explanation: string;
+    user_action?: string;
+  }>;
+  primary_failure_reason?: {
+    code: string;
+    category: string;
+    severity: "success" | "error" | "warning" | "info";
+    short_message: string;
+    detailed_explanation: string;
+    user_action?: string;
+  };
   face_result: FaceResultData;
   voice_result: {
     status: string;
@@ -327,10 +344,8 @@ export default function AuthenticationPage() {
       form.append("voice_sample", voiceSample);
       addEvent("info", "Voice sample attached");
     }
-    if (claimedId.trim()) {
-      form.append("claimed_subject_id", claimedId.trim());
-      addEvent("info", `Claimed ID: ${claimedId.trim()}`);
-    }
+    // Auto-identify mode: Do not send claimed_subject_id
+    // System will identify from biometrics alone
     if (securityPin.trim()) {
       form.append("security_pin", securityPin.trim());
       addEvent("info", "Security PIN attached");
@@ -443,9 +458,7 @@ export default function AuthenticationPage() {
 
     const form = new FormData();
     form.append("face_image", faceImage);
-    if (claimedId.trim()) {
-      form.append("claimed_subject_id", claimedId.trim());
-    }
+    // Auto-identify mode: no claimed_subject_id
 
     try {
       const response = await fetch(`${apiBase}/face/verify`, {
@@ -555,9 +568,7 @@ export default function AuthenticationPage() {
 
     const form = new FormData();
     form.append("voice_sample", voiceSample);
-    if (claimedId.trim()) {
-      form.append("claimed_subject_id", claimedId.trim());
-    }
+    // Auto-identify mode: no claimed_subject_id
 
     try {
       const response = await fetch(`${apiBase}/voice/verify`, {
@@ -758,26 +769,20 @@ export default function AuthenticationPage() {
               </div>
             </div>
 
-            {/* Claimed ID & PIN */}
+            {/* PIN Only - Auto-identify enabled */}
             <div className="panel p-6">
               <h3 className="text-sm font-mono uppercase tracking-wider text-gray-400 mb-4 flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-tf-accent" /> Credentials
+                <KeyRound className="w-4 h-4 text-tf-accent" /> Security PIN
               </h3>
               <div className="space-y-4">
-                <div>
-                  <label className="block text-xs text-gray-500 mb-2 font-mono uppercase tracking-wider">
-                    Claimed Identity
-                  </label>
-                  <input
-                    value={claimedId}
-                    onChange={(e) => setClaimedId(e.target.value)}
-                    placeholder="Subject ID"
-                    className="w-full bg-dark border border-gray-800 px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-accent transition-colors placeholder:text-gray-600"
-                  />
+                <div className="panel p-3 bg-blue-500/5 border-blue-500/30">
+                  <p className="text-xs text-blue-400 font-mono">
+                    ℹ️ AUTO-IDENTIFY MODE: System will automatically identify you from biometrics
+                  </p>
                 </div>
                 <div>
                   <label className="block text-xs text-gray-500 mb-2 font-mono uppercase tracking-wider">
-                    Security PIN
+                    Security PIN (Optional)
                   </label>
                   <input
                     type="password"
@@ -786,6 +791,9 @@ export default function AuthenticationPage() {
                     placeholder="••••••"
                     className="w-full bg-dark border border-gray-800 px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-accent transition-colors placeholder:text-gray-600"
                   />
+                  <p className="text-xs text-gray-600 mt-2 font-mono">
+                    Enter PIN only if enrolled for additional security
+                  </p>
                 </div>
               </div>
             </div>
@@ -880,6 +888,24 @@ export default function AuthenticationPage() {
 
           {/* Terminal Log */}
           <TerminalLog events={terminalEvents} maxHeight="32rem" />
+
+          {/* Detailed Reason Explanations */}
+          {authResponse && authResponse.reason_explanations && authResponse.reason_explanations.length > 0 && (
+            <ReasonExplanation
+              reasons={authResponse.reason_explanations}
+              primaryReason={authResponse.primary_failure_reason}
+              decision={authResponse.overall_decision}
+            />
+          )}
+          
+          {/* Debug: Show if response exists but no explanations */}
+          {authResponse && (!authResponse.reason_explanations || authResponse.reason_explanations.length === 0) && (
+            <div className="panel p-4 border-yellow-500/30">
+              <p className="text-xs text-yellow-500 font-mono">
+                ⚠️ No detailed explanations available. Reason codes: {authResponse.reason_codes?.join(", ") || "None"}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>
