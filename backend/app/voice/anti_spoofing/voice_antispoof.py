@@ -194,19 +194,26 @@ class AASISTDetector:
         bonafide_prob = round(bonafide_prob, 4)
         spoof_prob = round(spoof_prob, 4)
 
-        # Classification: only block on confident spoof detection. The "uncertain"
-        # zone (between spoof_floor and threshold) does NOT set is_synthetic, so
-        # it does not block the identity match. This avoids false rejections
-        # caused by domain mismatch between training data (ASVspoof 2019 LA
-        # studio recordings) and browser microphone recordings.
-        spoof_floor = 0.15  # bonafide below this = confident spoof
+        # Detect near-zero bonafide: AASIST outputs exactly 0.0 for out-of-distribution
+        # audio (browser mic WebM→WAV, codec artifacts, background noise).
+        # This is a known domain mismatch with ASVspoof 2019 LA training data.
+        # We cannot distinguish "genuine browser mic recording" from "confirmed spoof"
+        # when the model saturates at zero, so we treat it as uncertain.
+        model_saturated = bonafide_prob < 1e-3  # effectively zero
+
+        # Classification:
+        # - bona_fide: model clearly says genuine (>= threshold)
+        # - synthetic: model clearly says spoof AND is not saturated/domain-mismatch
+        # - uncertain: everything else, including saturated output from mic recordings
         if bonafide_prob >= self.threshold:
             state = "bona_fide"
             is_synthetic = False
-        elif bonafide_prob < spoof_floor:
+        elif not model_saturated and bonafide_prob < 0.02:
+            # Only block when model gives a confident non-zero spoof score
             state = "synthetic"
             is_synthetic = True
         else:
+            # Saturated (0.0) OR in uncertain zone — do not block
             state = "uncertain"
             is_synthetic = False
 
