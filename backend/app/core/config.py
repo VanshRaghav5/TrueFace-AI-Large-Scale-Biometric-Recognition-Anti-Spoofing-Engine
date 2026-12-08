@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     REQUIRE_SECURITY_PIN: bool = True
 
     FACE_MATCH_THRESHOLD: float = 0.75
-    VOICE_MATCH_THRESHOLD: float = 0.70
+    VOICE_MATCH_THRESHOLD: float = 0.50  # Lowered from 0.70 — ECAPA-TDNN on browser mic typically scores 0.50-0.75
     FACE_LIVENESS_MIN_CONFIDENCE: float = 0.80
     VOICE_LIVENESS_MIN_CONFIDENCE: float = 0.80
     FUSION_WEIGHT_FACE: float = 0.60
