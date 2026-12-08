@@ -10,6 +10,7 @@ import VerificationStages, { VerificationStage } from "@/components/Verification
 import PipelineStepper from "@/components/PipelineStepper";
 import FileDropZone from "@/components/FileDropZone";
 import ReasonExplanation from "@/components/ReasonExplanation";
+import VoicePassphrase from "@/components/VoicePassphrase";
 import {
   Camera,
   Upload,
@@ -677,6 +678,7 @@ export default function AuthenticationPage() {
                 <Mic className="w-4 h-4 text-tf-accent" /> Voice Biometric
               </h3>
               <div className="space-y-4">
+                <VoicePassphrase />
                 <div className="flex gap-2">
                   <button
                     type="button"
