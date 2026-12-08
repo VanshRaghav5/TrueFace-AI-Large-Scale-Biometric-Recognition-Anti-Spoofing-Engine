@@ -47,6 +47,14 @@ app.include_router(api_router, prefix=settings.API_V1_STR)
 
 @app.on_event("startup")
 async def initialize_runtime() -> None:
+    # Apply any persisted settings overrides before initialising pipelines
+    try:
+        from .api.v1.endpoints.settings import _load, _apply_to_runtime
+        _apply_to_runtime(_load())
+        logger.info("Settings overrides loaded from settings_override.json")
+    except Exception as exc:
+        logger.warning(f"Could not load settings overrides: {exc}")
+
     face_runtime.initialize()
     if face_runtime.status.initialized:
         try:
