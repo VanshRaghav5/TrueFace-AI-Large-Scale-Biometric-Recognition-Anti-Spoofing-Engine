@@ -1,9 +1,9 @@
 {
   "face_match_threshold": 0.75,
-  "voice_match_threshold": 0.6,
-  "face_liveness_min_confidence": 0.8,
+  "voice_match_threshold": 0.50,
+  "face_liveness_min_confidence": 0.80,
   "face_deepfake_min_authenticity": 0.75,
-  "voice_liveness_min_confidence": 0.8,
-  "fusion_weight_face": 0.6,
-  "fusion_weight_voice": 0.4
+  "voice_liveness_min_confidence": 0.80,
+  "fusion_weight_face": 0.60,
+  "fusion_weight_voice": 0.40
 }

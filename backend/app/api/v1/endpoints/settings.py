@@ -24,7 +24,7 @@ SETTINGS_FILE = Path(__file__).resolve().parents[5] / "settings_override.json"
 # Defaults mirror config.py so the UI always has something to show
 DEFAULTS = {
     "face_match_threshold": app_settings.FACE_MATCH_THRESHOLD,
-    "voice_match_threshold": app_settings.VOICE_MATCH_THRESHOLD,
+    "voice_match_threshold": app_settings.VOICE_MATCH_THRESHOLD,  # 0.50
     "face_liveness_min_confidence": app_settings.FACE_LIVENESS_MIN_CONFIDENCE,
     "face_deepfake_min_authenticity": app_settings.FACE_DEEPFAKE_MIN_AUTHENTICITY,
     "voice_liveness_min_confidence": app_settings.VOICE_LIVENESS_MIN_CONFIDENCE,

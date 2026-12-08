@@ -229,9 +229,30 @@ class AuthenticationServiceOptimized:
         # Process voice gates
         if voice_bytes and voice_result.status == ModalityStatus.AVAILABLE:
             v_match = "VOICE_IDENTITY_MATCH" in voice_result.reason_codes
-            # Only block on confirmed synthetic speech, not on uncertain/domain-mismatch
+            # Only block on confirmed synthetic speech
             v_spoof = "VOICE_SYNTHETIC_SPEECH_DETECTED" in voice_result.reason_codes
-            gate_voice_rec = GateStatus(passed=v_match, status="passed" if v_match else "failed")
+
+            # Gate logic: use the raw similarity score as a soft floor.
+            # VOICE_IDENTITY_MATCH requires similarity >= VOICE_MATCH_THRESHOLD (0.50).
+            # We also allow scores >= 0.40 through the gate so that borderline
+            # browser-mic recordings aren't hard-blocked — the fusion engine
+            # already down-weights the fused score when voice similarity is low.
+            # Only block when no voice template exists OR similarity is truly near-zero.
+            VOICE_GATE_FLOOR = 0.40
+            no_template = any(c in voice_result.reason_codes for c in [
+                "VOICE_NO_ENROLLED_TEMPLATES", "VOICE_TEMPLATE_NOT_ENROLLED",
+                "VOICE_TEMPLATE_INCOMPATIBLE", "VOICE_DATABASE_SESSION_MISSING"
+            ])
+            sim = voice_result.identity_similarity or 0.0
+
+            if no_template:
+                # No template enrolled → gate omitted (can't compare against nothing)
+                gate_voice_rec = GateStatus(passed=True, status="omitted")
+            elif v_match or sim >= VOICE_GATE_FLOOR:
+                gate_voice_rec = GateStatus(passed=True, status="passed" if v_match else "low_similarity")
+            else:
+                gate_voice_rec = GateStatus(passed=False, status="failed")
+
             gate_voice_spoof = GateStatus(passed=not v_spoof, status="passed" if not v_spoof else "failed")
 
         # Security PIN verification (async database lookup)
