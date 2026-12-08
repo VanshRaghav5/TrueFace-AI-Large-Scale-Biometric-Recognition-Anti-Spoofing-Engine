@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import VoiceWave from "@/components/VoiceWave";
 import { UserPlus, ShieldAlert, Camera, Upload, Trash2, CheckCircle2, AlertCircle, RefreshCw, Mic, Square, Users } from "lucide-react";
 import FileDropZone from "@/components/FileDropZone";
+import VoicePassphrase from "@/components/VoicePassphrase";
 
 interface EnrolledItem {
   subject_id: string;
@@ -405,6 +406,12 @@ export default function EnrollmentPage() {
                 <label className="block text-sm font-medium text-gray-300 mb-3">
                   Voice Biometric Sample <span className="text-xs text-gray-500">(Optional)</span>
                 </label>
+                
+                {/* Passphrase guide */}
+                <div className="mb-3">
+                  <VoicePassphrase compact />
+                </div>
+
                 <div className="grid grid-cols-2 gap-2 mb-3">
                   <button
                     type="button"
